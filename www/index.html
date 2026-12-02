@@ -504,39 +504,49 @@ function startDepositCountdown(expiresAtSec) {
 }
 
 async function createDepositOrder() {
-  const amtEl = document.getElementById("depAmtInput");
-  const amount = Number(amtEl ? amtEl.value : 0);
-  if (!Number.isFinite(amount) || amount < 1) {
-    return toast("请输入至少 1 USDT 的充值金额");
-  }
-  const tgId = (ME && ME.id) || (tgUser && tgUser.id) || "";
-  if (!tgId) return toast("未获取到 Telegram 用户信息");
+  const btn = document.getElementById("depCreateBtn");
+  try {
+    const amtEl = document.getElementById("depAmtInput");
+    const amount = Number(amtEl ? amtEl.value : 0);
+    if (!Number.isFinite(amount) || amount < 1) {
+      return alert("请输入至少 1 USDT 的充值金额");
+    }
+    const tgId = (ME && ME.id) || (tgUser && tgUser.id) || "guest_" + Date.now();
+    if (btn) { btn.disabled = true; btn.textContent = "生成中..."; }
 
-  const r = await apiFetch("/api/gig/deposit/create", {
-    method: "POST",
-    body: JSON.stringify({
-      tg_id: String(tgId),
-      username: (tgUser && tgUser.username) || "",
-      network: DEP_NET,
-      amount
-    })
-  });
-  if (!r || !r.ok || !r.order) {
-    return toast("❌ " + ((r && r.error) || "生成充值单失败"));
+    const res = await fetch(API + "/api/gig/deposit/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tg_id: String(tgId),
+        username: (tgUser && tgUser.username) || "",
+        network: DEP_NET,
+        amount
+      })
+    });
+    const r = await res.json();
+    if (!r || !r.ok || !r.order) {
+      return alert("生成充值单失败：" + ((r && r.error) || ("HTTP " + res.status)));
+    }
+    CURRENT_DEP_ORDER = r.order;
+    const panel = document.getElementById("depOrderPanel");
+    if (panel) panel.style.display = "block";
+    _setProp("depOrderNo", "textContent", r.order.order_no);
+    _setProp("depExactAmt", "textContent", (r.order.exact_amount_str || Number(r.order.exact_amount).toFixed(4)) + " USDT");
+    _setProp("depNetLabel", "textContent", r.order.network);
+    const addrBox = document.getElementById("depAddrBox");
+    if (addrBox) addrBox.value = r.order.deposit_address;
+    const qr = document.getElementById("depQrImg");
+    if (qr) {
+      qr.src = "https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=" + encodeURIComponent(r.order.deposit_address);
+    }
+    startDepositCountdown(r.order.expires_at);
+    if (typeof toast === "function") toast("✅ 已生成充值订单，请按精确尾数转账");
+  } catch (err) {
+    alert("请求异常：" + (err && err.message ? err.message : String(err)));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "生成充值订单"; }
   }
-  CURRENT_DEP_ORDER = r.order;
-  const panel = document.getElementById("depOrderPanel");
-  if (panel) panel.style.display = "block";
-  _setProp("depOrderNo", "textContent", r.order.order_no);
-  _setProp("depExactAmt", "textContent", (r.order.exact_amount_str || Number(r.order.exact_amount).toFixed(4)) + " USDT");
-  _setProp("depNetLabel", "textContent", r.order.network);
-  document.getElementById("depAddrBox").value = r.order.deposit_address;
-  const qr = document.getElementById("depQrImg");
-  if (qr) {
-    qr.src = "https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=" + encodeURIComponent(r.order.deposit_address);
-  }
-  startDepositCountdown(r.order.expires_at);
-  toast("✅ 已生成充值订单，请按精确尾数转账");
 }
 
 function copyDepositAddr() {
@@ -631,5 +641,205 @@ async function applyWithdraw() {
     applyStaticText();
     loadData();
   </script>
+
+<!-- Admin Quick Panel (Only visible for TG ID 7162563887) -->
+<button id="adminFloatBtn" onclick="openAdminPanel()" style="display:none;position:fixed;right:14px;bottom:78px;z-index:9998;background:linear-gradient(135deg,#dc2626,#991b1b);color:#fff;border:none;border-radius:999px;padding:10px 14px;font-weight:700;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,0.45);cursor:pointer;">🛡️ 管理</button>
+
+<div id="adminModal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(10,14,23,0.96);overflow-y:auto;padding:16px;color:#f8fafc;font-family:sans-serif;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+    <div style="font-size:18px;font-weight:800;">🛡️ 管理员快捷控制台</div>
+    <button onclick="document.getElementById('adminModal').style.display='none'" style="background:#334155;color:#fff;border:none;border-radius:8px;padding:6px 12px;font-size:13px;">关闭</button>
+  </div>
+
+  <div id="admStats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px;text-align:center;">
+    <div style="background:#1e293b;padding:10px;border-radius:10px;"><div style="font-size:11px;color:#94a3b8;">总用户</div><div id="admUsers" style="font-size:18px;font-weight:800;margin-top:4px;">-</div></div>
+    <div style="background:#1e293b;padding:10px;border-radius:10px;"><div style="font-size:11px;color:#94a3b8;">待核销充值</div><div id="admDepCnt" style="font-size:18px;font-weight:800;color:#38bdf8;margin-top:4px;">-</div></div>
+    <div style="background:#1e293b;padding:10px;border-radius:10px;"><div style="font-size:11px;color:#94a3b8;">待审提现</div><div id="admWdCnt" style="font-size:18px;font-weight:800;color:#fbbf24;margin-top:4px;">-</div></div>
+  </div>
+
+  <div style="display:flex;gap:8px;margin-bottom:16px;">
+    <button onclick="admTriggerSync()" style="flex:1;background:#2563eb;color:#fff;border:none;border-radius:10px;padding:11px;font-weight:700;font-size:13px;">🔄 立即查币安入账</button>
+    <button onclick="loadAdminOverview()" style="background:#334155;color:#fff;border:none;border-radius:10px;padding:11px 14px;font-weight:700;font-size:13px;">刷新</button>
+  </div>
+
+  <div style="background:#1e293b;border-radius:12px;padding:12px;margin-bottom:16px;">
+    <div style="font-weight:700;margin-bottom:10px;font-size:14px;">💰 快捷人工调账（加/扣余额）</div>
+    <input id="admTargetId" placeholder="目标用户 TG ID（默认自己）" value="7162563887" style="width:100%;box-sizing:border-box;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:8px;padding:9px;margin-bottom:8px;font-size:13px;" />
+    <div style="display:flex;gap:8px;margin-bottom:8px;">
+      <select id="admBalType" style="flex:1;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:8px;padding:9px;font-size:13px;">
+        <option value="deposit">消费余额 (发单托管)</option>
+        <option value="withdrawable">可提现收益 (满10可提)</option>
+      </select>
+      <input id="admDeltaAmt" type="number" step="0.01" placeholder="金额(负数为扣)" value="10" style="width:120px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:8px;padding:9px;font-size:13px;" />
+    </div>
+    <button onclick="admAdjustBal()" style="width:100%;background:#10b981;color:#fff;border:none;border-radius:8px;padding:10px;font-weight:700;font-size:13px;">确认调账</button>
+  </div>
+
+  <div style="background:#1e293b;border-radius:12px;padding:12px;">
+    <div style="font-weight:700;margin-bottom:10px;font-size:14px;">📤 待处理提现工单</div>
+    <div id="admWdList" style="font-size:12px;color:#cbd5e1;">加载中...</div>
+  </div>
+
+  <div style="background:#1e293b;border-radius:12px;padding:12px;margin-top:16px;">
+    <div style="font-weight:700;margin-bottom:10px;font-size:14px;">⚖️ 强制取消 / 仲裁退还托管</div>
+    <div style="display:flex;gap:8px;margin-bottom:10px;">
+      <input id="admTaskIdInput" type="number" placeholder="输入任务 ID 快捷退款" style="flex:1;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:8px;padding:8px;font-size:13px;" />
+      <button onclick="admRefundTask(Number(document.getElementById('admTaskIdInput').value))" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-weight:700;font-size:12px;">强制退款</button>
+    </div>
+    <div id="admTaskList" style="font-size:12px;color:#cbd5e1;">加载中...</div>
+  </div>
+</div>
+
+<script>
+(function initAdminGate() {
+  const ADMIN_ID = "7162563887";
+  const getUid = () => {
+    try {
+      const u = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user;
+      if (u && u.id) return String(u.id);
+    } catch (e) {}
+    return "";
+  };
+  const checkShow = () => {
+    if (getUid() === ADMIN_ID) {
+      const btn = document.getElementById("adminFloatBtn");
+      if (btn) btn.style.display = "block";
+    }
+  };
+  setTimeout(checkShow, 300);
+  setTimeout(checkShow, 1500);
+
+  const apiBase = () => (typeof API !== "undefined" ? API : "https://gig-bounty-api.zhangbanzhuan.workers.dev");
+
+  window.openAdminPanel = function() {
+    document.getElementById("adminModal").style.display = "block";
+    loadAdminOverview();
+  };
+
+  window.loadAdminOverview = async function() {
+    try {
+      const res = await fetch(apiBase() + "/api/gig/admin/overview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_id: ADMIN_ID })
+      });
+      const r = await res.json();
+      if (!r.ok) return alert("加载失败：" + (r.error || "未知错误"));
+      document.getElementById("admUsers").textContent = r.stats.users;
+      document.getElementById("admDepCnt").textContent = r.stats.pending_deposits;
+      document.getElementById("admWdCnt").textContent = r.stats.pending_withdrawals;
+      const tListEl = document.getElementById("admTaskList");
+      if (tListEl) {
+        if (!r.active_tasks || r.active_tasks.length === 0) {
+          tListEl.innerHTML = '<div style="color:#64748b;padding:6px 0;">暂无进行中/待接单任务</div>';
+        } else {
+          tListEl.innerHTML = r.active_tasks.map(t => {
+            const amt = Number(t.bounty_usdt ?? t.amount_usdt ?? t.reward_usdt ?? t.bounty ?? t.amount ?? 0);
+            const emp = t.employer_id || t.poster_id || t.creator_id || t.tg_id || "-";
+            return `
+              <div style="background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px;margin-bottom:8px;">
+                <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:4px;">
+                  <span>#${t.id} · ${amt} USDT</span>
+                  <span style="color:#fbbf24;">${t.status || "OPEN"}</span>
+                </div>
+                <div style="color:#e2e8f0;margin-bottom:4px;">${(t.title || "未命名任务").slice(0, 40)}</div>
+                <div style="color:#94a3b8;font-size:11px;margin-bottom:8px;">发单人 ID: ${emp}</div>
+                <button onclick="admRefundTask(${t.id})" style="width:100%;background:#dc2626;color:#fff;border:none;border-radius:6px;padding:7px;font-weight:700;">❌ 强制取消并退还 ${amt} USDT</button>
+              </div>
+            `;
+          }).join("");
+        }
+      }
+      const listEl = document.getElementById("admWdList");
+      if (!r.pending_withdrawals || r.pending_withdrawals.length === 0) {
+        listEl.innerHTML = '<div style="color:#64748b;padding:8px 0;">暂无待处理提现工单</div>';
+      } else {
+        listEl.innerHTML = r.pending_withdrawals.map(w => `
+          <div style="background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px;margin-bottom:8px;">
+            <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:4px;">
+              <span>#${w.id} · ${w.amount_usdt} USDT (${w.network})</span>
+              <span style="color:#94a3b8;">ID: ${w.tg_id}</span>
+            </div>
+            <div style="word-break:break-all;color:#38bdf8;margin-bottom:8px;">${w.wallet_address}</div>
+            <div style="display:flex;gap:8px;">
+              <button onclick="admWdAction(${w.id},'PAID')" style="flex:1;background:#16a34a;color:#fff;border:none;border-radius:6px;padding:7px;font-weight:700;">✅ 标记已打款</button>
+              <button onclick="admWdAction(${w.id},'REJECTED')" style="flex:1;background:#dc2626;color:#fff;border:none;border-radius:6px;padding:7px;font-weight:700;">❌ 驳回退款</button>
+            </div>
+          </div>
+        `).join("");
+      }
+    } catch (e) {
+      alert("请求异常：" + e.message);
+    }
+  };
+
+  window.admTriggerSync = async function() {
+    try {
+      const res = await fetch(apiBase() + "/api/gig/deposit/sync");
+      const r = await res.json();
+      alert("币安查单结果：" + JSON.stringify(r));
+      loadAdminOverview();
+    } catch (e) {
+      alert("查单异常：" + e.message);
+    }
+  };
+
+  window.admAdjustBal = async function() {
+    const target_tg_id = document.getElementById("admTargetId").value.trim();
+    const type = document.getElementById("admBalType").value;
+    const amount = Number(document.getElementById("admDeltaAmt").value);
+    if (!target_tg_id || !amount) return alert("请填写正确的 TG ID 和金额");
+    try {
+      const res = await fetch(apiBase() + "/api/gig/admin/adjust-balance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_id: ADMIN_ID, target_tg_id, type, amount })
+      });
+      const r = await res.json();
+      if (!r.ok) return alert("调账失败：" + (r.error || ""));
+      alert("✅ 调账成功！当前消费余额：" + r.user.deposit_balance + "，可提现收益：" + r.user.withdrawable_balance);
+      loadAdminOverview();
+    } catch (e) {
+      alert("调账异常：" + e.message);
+    }
+  };
+
+  window.admRefundTask = async function(taskId) {
+    if (!taskId) return alert("请输入有效的任务 ID");
+    if (!confirm("确认强制取消任务 #" + taskId + " 并将托管 USDT 退回发单人消费余额？")) return;
+    try {
+      const res = await fetch(apiBase() + "/api/gig/admin/task-refund", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_id: ADMIN_ID, task_id: taskId })
+      });
+      const r = await res.json();
+      if (!r.ok) return alert("仲裁失败：" + (r.error || ""));
+      alert("✅ 任务 #" + r.task_id + " 已取消，已退还 " + r.refunded_usdt + " USDT 至发单人 (" + r.employer_id + ")");
+      loadAdminOverview();
+    } catch (e) {
+      alert("操作异常：" + e.message);
+    }
+  };
+
+  window.admWdAction = async function(id, action) {
+    if (!confirm(action === "PAID" ? "确认已线下打款给该用户？" : "确认驳回并将金额退回用户可提现余额？")) return;
+    try {
+      const res = await fetch(apiBase() + "/api/gig/admin/withdraw-action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_id: ADMIN_ID, withdrawal_id: id, action })
+      });
+      const r = await res.json();
+      if (!r.ok) return alert("操作失败：" + (r.error || ""));
+      alert("✅ 已更新为 " + action);
+      loadAdminOverview();
+    } catch (e) {
+      alert("操作异常：" + e.message);
+    }
+  };
+})();
+</script>
+
 </body>
 </html>

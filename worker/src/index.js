@@ -428,6 +428,113 @@ export default {
       });
     }
 
+    
+    // === Admin Quick Actions (ID: 7162563887) ===
+    if (path.startsWith("/api/gig/admin/") && request.method === "POST") {
+      const corsH = { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" };
+      const body = await request.json().catch(() => ({}));
+      const adminId = String(body.admin_id || "");
+      if (adminId !== "7162563887") {
+        return new Response(JSON.stringify({ ok: false, error: "Forbidden: Admin only" }), { status: 403, headers: corsH });
+      }
+
+      if (path === "/api/gig/admin/overview") {
+        const uCnt = await env.DB.prepare("SELECT COUNT(*) as c FROM gig_users").first();
+        const dCnt = await env.DB.prepare("SELECT COUNT(*) as c FROM gig_deposits WHERE status = 'PENDING'").first();
+        const wCnt = await env.DB.prepare("SELECT COUNT(*) as c FROM gig_withdrawals WHERE status = 'PENDING'").first();
+        const { results: pendingWithdrawals } = await env.DB.prepare(
+          "SELECT id, tg_id, network, wallet_address, amount_usdt, created_at FROM gig_withdrawals WHERE status = 'PENDING' ORDER BY id DESC LIMIT 20"
+        ).all();
+        return new Response(JSON.stringify({
+          ok: true,
+          stats: {
+            users: (uCnt && uCnt.c) || 0,
+            pending_deposits: (dCnt && dCnt.c) || 0,
+            pending_withdrawals: (wCnt && wCnt.c) || 0
+          },
+          pending_withdrawals: pendingWithdrawals || [],
+          active_tasks: (await env.DB.prepare("SELECT * FROM gig_tasks WHERE status NOT IN ('COMPLETED','CANCELLED','REFUNDED') ORDER BY id DESC LIMIT 20").all().catch(() => ({ results: [] }))).results || []
+        }), { headers: corsH });
+      }
+
+      if (path === "/api/gig/admin/adjust-balance") {
+        const targetId = String(body.target_tg_id || "").trim();
+        const type = body.type === "withdrawable" ? "withdrawable_balance" : "deposit_balance";
+        const delta = Number(body.amount);
+        if (!targetId || !Number.isFinite(delta) || delta === 0) {
+          return new Response(JSON.stringify({ ok: false, error: "Invalid target_tg_id or amount" }), { status: 400, headers: corsH });
+        }
+        await env.DB.prepare(
+          "INSERT OR IGNORE INTO gig_users (tg_id, deposit_balance, withdrawable_balance, balance_usdt) VALUES (?, 0, 0, 0)"
+        ).bind(targetId).run();
+        await env.DB.prepare(
+          `UPDATE gig_users SET ${type} = ROUND(COALESCE(${type}, 0) + ?, 4), balance_usdt = ROUND(COALESCE(deposit_balance, 0) + COALESCE(withdrawable_balance, 0) + ?, 4) WHERE tg_id = ?`
+        ).bind(delta, delta, targetId).run();
+        const updated = await env.DB.prepare(
+          "SELECT tg_id, deposit_balance, withdrawable_balance FROM gig_users WHERE tg_id = ?"
+        ).bind(targetId).first();
+        return new Response(JSON.stringify({ ok: true, user: updated }), { headers: corsH });
+      }
+
+      
+      if (path === "/api/gig/admin/task-refund") {
+        const tid = Number(body.task_id);
+        if (!tid) {
+          return new Response(JSON.stringify({ ok: false, error: "Invalid task_id" }), { status: 400, headers: corsH });
+        }
+        const task = await env.DB.prepare("SELECT * FROM gig_tasks WHERE id = ?").bind(tid).first();
+        if (!task) {
+          return new Response(JSON.stringify({ ok: false, error: "Task not found" }), { status: 404, headers: corsH });
+        }
+        const st = String(task.status || "").toUpperCase();
+        if (["COMPLETED", "CANCELLED", "REFUNDED"].includes(st)) {
+          return new Response(JSON.stringify({ ok: false, error: "Task already " + st }), { status: 400, headers: corsH });
+        }
+
+        const employerId = String(task.employer_id || task.poster_id || task.creator_id || task.tg_id || "");
+        const refundAmt = Number(task.bounty_usdt ?? task.amount_usdt ?? task.reward_usdt ?? task.bounty ?? task.amount ?? 0);
+
+        await env.DB.prepare("UPDATE gig_tasks SET status = 'CANCELLED' WHERE id = ?").bind(tid).run();
+
+        if (employerId && Number.isFinite(refundAmt) && refundAmt > 0) {
+          await env.DB.prepare(
+            "INSERT OR IGNORE INTO gig_users (tg_id, deposit_balance, withdrawable_balance, balance_usdt) VALUES (?, 0, 0, 0)"
+          ).bind(employerId).run();
+          await env.DB.prepare(
+            "UPDATE gig_users SET deposit_balance = ROUND(COALESCE(deposit_balance, 0) + ?, 4), balance_usdt = ROUND(COALESCE(deposit_balance, 0) + ? + COALESCE(withdrawable_balance, 0), 4) WHERE tg_id = ?"
+          ).bind(refundAmt, refundAmt, employerId).run();
+        }
+
+        return new Response(JSON.stringify({
+          ok: true,
+          task_id: tid,
+          employer_id: employerId,
+          refunded_usdt: refundAmt,
+          status: "CANCELLED"
+        }), { headers: corsH });
+      }
+
+      if (path === "/api/gig/admin/withdraw-action") {
+        const wid = Number(body.withdrawal_id);
+        const action = String(body.action || "").toUpperCase();
+        if (!wid || !["PAID", "REJECTED"].includes(action)) {
+          return new Response(JSON.stringify({ ok: false, error: "Invalid params" }), { status: 400, headers: corsH });
+        }
+        const row = await env.DB.prepare("SELECT * FROM gig_withdrawals WHERE id = ? AND status = 'PENDING'").bind(wid).first();
+        if (!row) {
+          return new Response(JSON.stringify({ ok: false, error: "Withdrawal not found or already processed" }), { status: 404, headers: corsH });
+        }
+        await env.DB.prepare("UPDATE gig_withdrawals SET status = ? WHERE id = ?").bind(action, wid).run();
+        if (action === "REJECTED") {
+          const refund = Number(row.amount_usdt || 0);
+          await env.DB.prepare(
+            "UPDATE gig_users SET withdrawable_balance = ROUND(COALESCE(withdrawable_balance, 0) + ?, 4), balance_usdt = ROUND(COALESCE(deposit_balance, 0) + COALESCE(withdrawable_balance, 0) + ?, 4) WHERE tg_id = ?"
+          ).bind(refund, refund, String(row.tg_id)).run();
+        }
+        return new Response(JSON.stringify({ ok: true, id: wid, status: action }), { headers: corsH });
+      }
+    }
+
     if (path === "/api/gig/withdraw" && request.method === "POST") {
           const body = await request.json();
           const tg_id = String(body.tg_id || "").trim();
