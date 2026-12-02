@@ -165,6 +165,12 @@
   </div>
 
   <script>
+
+function _setProp(id, prop, val) {
+  const el = document.getElementById(id);
+  if (el) el[prop] = val;
+}
+
     const API = "https://gig-bounty-api.zhangbanzhuan.workers.dev";
     const tg = window.Telegram?.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
@@ -257,35 +263,35 @@
 
     function applyStaticText() {
       const L = t();
-      document.getElementById("langBtn").textContent = L.langBtn;
-      document.getElementById("tab-hall").textContent = L.tabHall;
-      document.getElementById("tab-pub").textContent = L.tabPub;
-      document.getElementById("tab-orders").textContent = L.tabOrders;
-      document.getElementById("tab-wallet").textContent = L.tabWallet;
-      document.getElementById("t-pubTitle").textContent = L.pubTitle;
-      document.getElementById("l-title").textContent = L.lTitle;
-      document.getElementById("pTitle").placeholder = L.pTitle;
-      document.getElementById("l-cat").textContent = L.lCat;
-      document.getElementById("l-bounty").textContent = L.lBounty;
-      document.getElementById("pBounty").placeholder = L.pBounty;
-      document.getElementById("l-desc").textContent = L.lDesc;
-      document.getElementById("pDesc").placeholder = L.pDesc;
-      document.getElementById("t-escrowNote").textContent = L.escrowNote;
-      document.getElementById("pubBtn").textContent = L.pubBtn;
-      document.getElementById("t-balLabel").textContent = L.balLabel;
-      document.getElementById("t-feeNote").textContent = L.feeNote;
-      document.getElementById("t-wTitle").textContent = L.wTitle;
-      document.getElementById("l-wAmt").textContent = L.lWAmt;
-      document.getElementById("wAmt").placeholder = L.pWAmt;
-      document.getElementById("l-wAddr").textContent = L.lWAddr;
-      document.getElementById("wAddr").placeholder = L.pWAddr;
-      document.getElementById("wBtn").textContent = L.wBtn;
+      _setProp("langBtn", "textContent", L.langBtn);
+      _setProp("tab-hall", "textContent", L.tabHall);
+      _setProp("tab-pub", "textContent", L.tabPub);
+      _setProp("tab-orders", "textContent", L.tabOrders);
+      _setProp("tab-wallet", "textContent", L.tabWallet);
+      _setProp("t-pubTitle", "textContent", L.pubTitle);
+      _setProp("l-title", "textContent", L.lTitle);
+      _setProp("pTitle", "placeholder", L.pTitle);
+      _setProp("l-cat", "textContent", L.lCat);
+      _setProp("l-bounty", "textContent", L.lBounty);
+      _setProp("pBounty", "placeholder", L.pBounty);
+      _setProp("l-desc", "textContent", L.lDesc);
+      _setProp("pDesc", "placeholder", L.pDesc);
+      _setProp("t-escrowNote", "textContent", L.escrowNote);
+      _setProp("pubBtn", "textContent", L.pubBtn);
+      _setProp("t-balLabel", "textContent", L.balLabel);
+      _setProp("t-feeNote", "textContent", L.feeNote);
+      _setProp("t-wTitle", "textContent", L.wTitle);
+      _setProp("l-wAmt", "textContent", L.lWAmt);
+      _setProp("wAmt", "placeholder", L.pWAmt);
+      _setProp("l-wAddr", "textContent", L.lWAddr);
+      _setProp("wAddr", "placeholder", L.pWAddr);
+      _setProp("wBtn", "textContent", L.wBtn);
 
       const curFilter = document.getElementById("catFilter").value;
-      document.getElementById("catFilter").innerHTML = `<option value="">${L.allCat}</option>` + CATS.map(c => `<option value="${c.v}">${c[LANG]}</option>`).join("");
+      _setProp("catFilter", "innerHTML", `<option value="">${L.allCat}</option>` + CATS.map(c => `<option value="${c.v}">${c[LANG]}</option>`).join(""));
       document.getElementById("catFilter").value = curFilter;
       const curCat = document.getElementById("pCat").value || CATS[0].v;
-      document.getElementById("pCat").innerHTML = CATS.map(c => `<option value="${c.v}">${c[LANG]}</option>`).join("");
+      _setProp("pCat", "innerHTML", CATS.map(c => `<option value="${c.v}">${c[LANG]}</option>`).join(""));
       document.getElementById("pCat").value = curCat;
     }
 
@@ -310,9 +316,9 @@
     function renderAll() {
       const L = t();
       const bal = STATE.user?.balance || 0;
-      document.getElementById("userSub").textContent = L.account + ME.name;
-      document.getElementById("balBadge").textContent = `⭐ ${bal}`;
-      document.getElementById("walletBal").textContent = `⭐ ${bal}`;
+      _setProp("userSub", "textContent", L.account + ME.name);
+      _setProp("balBadge", "textContent", `⭐ ${bal}`);
+      _setProp("walletBal", "textContent", `⭐ ${bal}`);
 
       const balBtn = document.getElementById("pubBalBtn");
       balBtn.style.display = bal > 0 ? "block" : "none";
@@ -521,9 +527,9 @@ async function createDepositOrder() {
   CURRENT_DEP_ORDER = r.order;
   const panel = document.getElementById("depOrderPanel");
   if (panel) panel.style.display = "block";
-  document.getElementById("depOrderNo").textContent = r.order.order_no;
-  document.getElementById("depExactAmt").textContent = (r.order.exact_amount_str || Number(r.order.exact_amount).toFixed(4)) + " USDT";
-  document.getElementById("depNetLabel").textContent = r.order.network;
+  _setProp("depOrderNo", "textContent", r.order.order_no);
+  _setProp("depExactAmt", "textContent", (r.order.exact_amount_str || Number(r.order.exact_amount).toFixed(4)) + " USDT");
+  _setProp("depNetLabel", "textContent", r.order.network);
   document.getElementById("depAddrBox").value = r.order.deposit_address;
   const qr = document.getElementById("depQrImg");
   if (qr) {

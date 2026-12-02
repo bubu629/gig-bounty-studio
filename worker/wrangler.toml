@@ -17,3 +17,6 @@ binding = "DB"
 database_name = "gig-bounty-db"
 database_id = "7211267d-de36-4078-ad12-b38f3980190c"
 
+
+[triggers]
+crons = ["*/2 * * * *"]

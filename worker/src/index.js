@@ -1,3 +1,106 @@
+
+async function hmacSha256Hex(secret, message) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function normalizeBinanceNet(net) {
+  const v = String(net || "").toUpperCase();
+  if (v === "TRX" || v === "TRC20") return "TRC20";
+  if (v === "BSC" || v === "BEP20") return "BEP20";
+  return v;
+}
+
+async function syncBinanceDeposits(env) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  // 1. 先将已超时的 PENDING 充值单标记为 EXPIRED
+  await env.DB.prepare(
+    "UPDATE gig_deposits SET status = 'EXPIRED' WHERE status = 'PENDING' AND expires_at < ?"
+  ).bind(nowSec).run();
+
+  // 2. 查询当前待支付的充值单，没有待支付单直接跳过，节省 API 配额
+  const { results: pendingOrders } = await env.DB.prepare(
+    "SELECT * FROM gig_deposits WHERE status = 'PENDING' AND expires_at >= ?"
+  ).bind(nowSec).all();
+
+  if (!pendingOrders || pendingOrders.length === 0) {
+    return { ok: true, checked: 0, credited: 0, msg: "no pending orders" };
+  }
+
+  if (!env.BINANCE_API_KEY || !env.BINANCE_API_SECRET) {
+    return { ok: false, error: "BINANCE_API_KEY or BINANCE_API_SECRET not configured" };
+  }
+
+  // 3. 拉取最近 2 小时币安 USDT 已到账 (status=1) 充值记录
+  const timestamp = Date.now();
+  const startTime = timestamp - 2 * 60 * 60 * 1000;
+  const query = `coin=USDT&status=1&startTime=${startTime}&timestamp=${timestamp}`;
+  const signature = await hmacSha256Hex(env.BINANCE_API_SECRET, query);
+  const url = `https://api.binance.com/sapi/v1/capital/deposit/hisrec?${query}&signature=${signature}`;
+
+  const res = await fetch(url, {
+    headers: { "X-MBX-APIKEY": env.BINANCE_API_KEY }
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    return { ok: false, error: `Binance API ${res.status}: ${errText.slice(0, 200)}` };
+  }
+
+  const deposits = await res.json();
+  if (!Array.isArray(deposits)) {
+    return { ok: false, error: "Unexpected Binance response" };
+  }
+
+  let credited = 0;
+  for (const order of pendingOrders) {
+    const targetAmt = Number(order.exact_amount).toFixed(4);
+    const targetNet = normalizeBinanceNet(order.network);
+
+    const matched = deposits.find((d) => {
+      if (Number(d.status) !== 1) return false;
+      const dNet = normalizeBinanceNet(d.network);
+      const dAmt = Number(d.amount).toFixed(4);
+      return dNet === targetNet && dAmt === targetAmt;
+    });
+
+    if (!matched) continue;
+    const txHash = String(matched.txId || "");
+
+    // 防重复核销：同一个 tx_hash 不能入账两次
+    if (txHash) {
+      const dup = await env.DB.prepare(
+        "SELECT id FROM gig_deposits WHERE tx_hash = ? AND status = 'PAID' LIMIT 1"
+      ).bind(txHash).first();
+      if (dup) continue;
+    }
+
+    // 原子更新订单状态为 PAID
+    const upd = await env.DB.prepare(
+      "UPDATE gig_deposits SET status = 'PAID', tx_hash = ? WHERE id = ? AND status = 'PENDING'"
+    ).bind(txHash, order.id).run();
+
+    if (upd.meta && upd.meta.changes > 0) {
+      const creditAmt = Number(order.base_amount || order.exact_amount);
+      await env.DB.prepare(
+        "UPDATE gig_users SET deposit_balance = ROUND(COALESCE(deposit_balance, 0) + ?, 4), balance_usdt = ROUND(COALESCE(deposit_balance, 0) + ? + COALESCE(withdrawable_balance, 0), 4) WHERE tg_id = ?"
+      ).bind(creditAmt, creditAmt, order.tg_id).run();
+      credited++;
+    }
+  }
+
+  return { ok: true, checked: pendingOrders.length, deposits_fetched: deposits.length, credited };
+}
+
 export default {
   async fetch(request, env) {
 
@@ -318,7 +421,14 @@ export default {
       }
 
       // 8. Worker Withdrawal Request (Min 10 USDT -> Telegram Admin Notification)
-      if (path === "/api/gig/withdraw" && request.method === "POST") {
+      if (path === "/api/gig/deposit/sync") {
+      const result = await syncBinanceDeposits(env);
+      return new Response(JSON.stringify(result), {
+        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+      });
+    }
+
+    if (path === "/api/gig/withdraw" && request.method === "POST") {
           const body = await request.json();
           const tg_id = String(body.tg_id || "").trim();
           const username = String(body.username || "").trim();
@@ -373,6 +483,10 @@ export default {
     } catch (err) {
       return json({ ok: false, error: String(err.message || err) }, 500);
     }
+  }
+,
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(syncBinanceDeposits(env));
   }
 };
 
