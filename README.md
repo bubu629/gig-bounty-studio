@@ -6,8 +6,8 @@ GigBounty Studio 是一套面向任务发布者、接单用户与 Telegram 社�
 
 * **Bot 入口**：[https://t.me/GigBountybot](https://t.me/GigBountybot)
 * **Mini App 直连**：[https://t.me/GigBountybot/app](https://t.me/GigBountybot/app)
-* **Mini App 域名入口（`t.me.app` 格式）**：`https://t.me.app/GigBountybot/app`
-* **Web App 部署地址**：[https://gig-bounty-studio.pages.dev/](https://gig-bounty-studio.pages.dev/)
+* **Mini App 域名入口（`t.me.app` 格式）**：` https://t.me.app/GigBountybot/app`
+*
 
 ---
 
