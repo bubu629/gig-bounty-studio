@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GigBounty Studio · Stars Escrow</title>
+  <title>GigBounty Studio · USDT Escrow</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root { --bg: #0b1220; --card: #131c31; --border: rgba(148,163,184,.18); --text: #f1f5f9; --muted: #94a3b8; --blue: #3b82f6; --gold: #f59e0b; --green: #10b981; --red: #ef4444; }
@@ -76,21 +76,88 @@
   <div id="v-orders" class="view"><div id="orderList"></div></div>
 
   <div id="v-wallet" class="view">
-    <div class="card">
-      <div id="t-balLabel" class="sub"></div>
-      <div id="walletBal" style="font-size:28px;font-weight:800;color:#fbbf24;margin:6px 0;">⭐ 0</div>
-      <div id="t-feeNote" class="sub"></div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center;">
+      <div>
+        <div class="sub" id="wUserLabel">账号</div>
+        <div class="title" style="margin-top:4px;">USDT 资产概览</div>
+      </div>
+      <button id="wRefreshBtn" class="btn" onclick="refreshWalletBalance()" style="width:auto;padding:8px 14px;background:#16a34a;color:#fff;font-weight:700;">刷新余额</button>
     </div>
-    <div class="card">
-      <div id="t-wTitle" class="title" style="margin-bottom:10px;"></div>
-      <label id="l-wAmt"></label><input id="wAmt" type="number" min="100" />
-      <label id="l-wAddr"></label><input id="wAddr" />
-      <button id="wBtn" class="btn" onclick="applyWithdraw()"></button>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;">
+      <div style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:12px;">
+        <div class="sub">消费余额（发单托管）</div>
+        <div id="wDepositBal" style="font-size:20px;font-weight:800;color:#38bdf8;margin-top:6px;">0.0000 USDT</div>
+      </div>
+      <div style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:12px;">
+        <div class="sub">可提现收益余额（满 10 USDT）</div>
+        <div id="wWithdrawableBal" style="font-size:20px;font-weight:800;color:#fbbf24;margin-top:6px;">0.0000 USDT</div>
+      </div>
     </div>
-    <div id="withdrawList"></div>
+    <div id="wFrozenNote" class="sub" style="margin-top:10px;">托管/冻结中：0.0000 USDT</div>
   </div>
 
-  <div class="tabs">
+  <div class="card">
+    <div class="title" style="margin-bottom:10px;">充值消费余额 (USDT)</div>
+    <div class="row" style="gap:8px;margin-bottom:10px;">
+      <button type="button" id="netPillTRC20" class="lang-btn" onclick="selectDepositNet('TRC20')" style="background:#2563eb;color:#fff;border-color:#2563eb;">TRC20 (Tron)</button>
+      <button type="button" id="netPillBEP20" class="lang-btn" onclick="selectDepositNet('BEP20')">BEP20 (BSC)</button>
+    </div>
+    <div class="row" style="gap:8px;margin-bottom:10px;">
+      <button type="button" class="lang-btn" onclick="setDepositPreset(10)">10 USDT</button>
+      <button type="button" class="lang-btn" onclick="setDepositPreset(50)">50 USDT</button>
+      <button type="button" class="lang-btn" onclick="setDepositPreset(100)">100 USDT</button>
+    </div>
+    <label>充值金额（USDT）</label>
+    <input id="depAmtInput" type="number" min="1" step="0.01" value="10" placeholder="输入或选择充值金额" />
+    <button type="button" id="depCreateBtn" class="btn" onclick="createDepositOrder()" style="margin-top:10px;">生成充值订单</button>
+
+    <div id="depOrderPanel" style="display:none;margin-top:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:12px;">
+      <div class="row" style="justify-content:space-between;">
+        <span class="sub">订单号</span>
+        <code id="depOrderNo"></code>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:6px;">
+        <span class="sub">精确实付金额（防撞单）</span>
+        <b id="depExactAmt" style="color:#4ade80;">0.0000 USDT</b>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:6px;">
+        <span class="sub">剩余有效时间</span>
+        <b id="depCountdown" style="color:#fbbf24;">30:00</b>
+      </div>
+      <div class="sub" style="margin-top:8px;">专属收款地址（<span id="depNetLabel">TRC20</span>）</div>
+      <div class="row" style="gap:6px;margin-top:4px;">
+        <input id="depAddrBox" type="text" readonly style="flex:1;font-size:12px;" />
+        <button type="button" class="lang-btn" onclick="copyDepositAddr()">复制</button>
+      </div>
+      <div style="text-align:center;margin-top:10px;">
+        <img id="depQrImg" alt="Deposit QR" style="width:148px;height:148px;border-radius:8px;background:#fff;padding:6px;" />
+      </div>
+      <div class="row" style="gap:8px;margin-top:10px;">
+        <input id="depTxInput" type="text" placeholder="可选：填入链上 TxHash" style="flex:1;font-size:12px;" />
+        <button type="button" class="btn ghost" onclick="confirmDepositOrder()" style="width:auto;padding:8px 12px;">确认入账</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="title" style="margin-bottom:10px;">收益提现 (满 10 USDT)</div>
+    <label>提现金额（最低 10 USDT）</label>
+    <input id="wAmt" type="number" min="10" step="0.0001" placeholder="至少 10.0000 USDT" />
+    <label style="margin-top:8px;display:block;">收款网络</label>
+    <select id="wNet" onchange="onWithdrawNetChange()">
+      <option value="TRC20">TRC20 (Tron)</option>
+      <option value="BEP20">BEP20 (BSC)</option>
+    </select>
+    <label id="l-wAddr" style="margin-top:8px;display:block;">收款钱包地址</label>
+    <input id="wAddr" type="text" placeholder="输入 T 开头的 34 位 TRC20 地址" />
+    <button type="button" id="wBtn" class="btn" onclick="applyWithdraw()" style="margin-top:10px;">提交提现申请</button>
+  </div>
+
+  <div id="withdrawList"></div>
+</div>
+
+<div class="tabs">
     <div class="tab active" onclick="go('hall', this)"><span>🔥</span><b id="tab-hall"></b></div>
     <div class="tab" onclick="go('pub', this)"><span>➕</span><b id="tab-pub"></b></div>
     <div class="tab" onclick="go('orders', this)"><span>📋</span><b id="tab-orders"></b></div>
@@ -116,17 +183,17 @@
       zh: {
         langBtn: "EN", account: "当前账号：", allCat: "全部分类",
         tabHall: "大厅", tabPub: "发单", tabOrders: "订单", tabWallet: "钱包",
-        pubTitle: "➕ 发布 Stars 托管悬赏", lTitle: "任务标题", pTitle: "例：帮我设计一套 Telegram 频道头像与横幅",
-        lCat: "任务分类", lBounty: "悬赏金额（Telegram Stars ⭐）", pBounty: "输入托管 Stars 数量",
+        pubTitle: "➕ 发布 USDT 托管悬赏", lTitle: "任务标题", pTitle: "例：帮我设计一套 Telegram 频道头像与横幅",
+        lCat: "任务分类", lBounty: "悬赏金额（USDT⭐）", pBounty: "输入托管 USDT 数量",
         lDesc: "需求描述与验收标准", pDesc: "写明具体交付物与截止时间...",
         escrowNote: "🛡️ 支付后由平台中间托管，验收后自动发放 80% 给接单人（未接单可随时退回）。",
-        pubBtn: "⭐ 支付 Stars 并托管发布", pubBalBtn: (b) => `💰 使用平台余额直接发布（当前 ⭐ ${b}）`,
-        balLabel: "可提现 Stars 余额", feeNote: "平台收取 20% 托管服务费，最低 100 Stars 起提。",
-        wTitle: "💸 申请提现结算", lWAmt: "提现数量（Stars）", pWAmt: "至少 100",
+        pubBtn: "⭐ 支付 USDT 并托管发布", pubBalBtn: (b) => `💰 使用平台余额直接发布（当前 ⭐ ${b}）`,
+        balLabel: "可提现收益余额 (USDT)", feeNote: "平台收取 20% 托管服务费，最低 10 USDT 起提。",
+        wTitle: "💸 申请提现结算", lWAmt: "提现数量（USDT）", pWAmt: "至少 10",
         lWAddr: "TON 链收款地址（仅支持 TON 网络）", pWAddr: "输入 UQ / EQ 开头的 TON 钱包地址", wBtn: "提交提现申请",
         escrowTag: "🛡️ 平台已托管", noDesc: "暂无详细说明", employer: "雇主：",
         refundBtn: "取消并退款", claimBtn: (n) => `立即接单（验收得 ⭐ ${n}）`,
-        emptyHall: "暂无待接悬赏，点击下方「➕ 发单」发布第一个 Stars 悬赏吧！", emptyOrders: "还没有相关订单",
+        emptyHall: "暂无待接悬赏，点击下方「➕ 发单」发布第一个 USDT 悬赏吧！", emptyOrders: "还没有相关订单",
         myPost: "我发布的", myClaim: "我接的单", deliverNote: "📦 交付说明：",
         deliverBtn: "📦 提交交付成果", approveBtn: "✅ 确认验收并放款",
         chatBtn: "💬 私聊对方", releaseBtn: "⏱ 超时释放(48h)", disputeBtn: "⚖️ 申请仲裁",
@@ -135,21 +202,21 @@
         paidOk: "✅ 发布成功，悬赏已托管上架！", payCancel: "已取消支付",
         claimOk: "🤝 接单成功！请前往「订单」交付", deliverPrompt: "请输入交付链接或说明：",
         deliverOk: "📦 已提交交付，等待雇主验收", approveConfirm: "确认验收并放款给接单人？",
-        approveOk: (n) => `✅ 已放款 ${n} Stars 给接单人！`, refundConfirm: "确认取消悬赏并退回 Stars？",
-        refundOk: "↩️ Stars 已退回！", releaseConfirm: "确认将超过 48 小时未交付的任务重新释放回大厅？",
+        approveOk: (n) => `✅ 已放款 ${n} USDT 给接单人！`, refundConfirm: "确认取消悬赏并退回 USDT？",
+        refundOk: "↩️ USDT 已退回！", releaseConfirm: "确认将超过 48 小时未交付的任务重新释放回大厅？",
         releaseOk: "⏱ 任务已释放回大厅", disputePrompt: "请简述仲裁理由（将直接推送给平台管理员）：",
         disputeOk: "⚖️ 已提交平台仲裁，请等待管理员裁决", withdrawOk: "💸 提现申请已提交，等待平台打款"
       },
       en: {
         langBtn: "中文", account: "Account: ", allCat: "All Categories",
         tabHall: "Hall", tabPub: "Post", tabOrders: "Orders", tabWallet: "Wallet",
-        pubTitle: "➕ Post Stars Escrow Bounty", lTitle: "Task Title", pTitle: "e.g., Design a Telegram channel avatar & banner",
-        lCat: "Category", lBounty: "Bounty Amount (Telegram Stars ⭐)", pBounty: "Enter Stars amount",
+        pubTitle: "➕ Post USDT Escrow Bounty", lTitle: "Task Title", pTitle: "e.g., Design a Telegram channel avatar & banner",
+        lCat: "Category", lBounty: "Bounty Amount (USDT⭐)", pBounty: "Enter USDT amount",
         lDesc: "Requirements & Acceptance Criteria", pDesc: "Describe deliverables and deadline...",
         escrowNote: "🛡️ Held in platform escrow. 80% released to worker upon approval (full refund if unclaimed).",
-        pubBtn: "⭐ Pay Stars & Post Bounty", pubBalBtn: (b) => `💰 Post with Balance (Avail ⭐ ${b})`,
-        balLabel: "Withdrawable Stars Balance", feeNote: "20% platform escrow fee. Minimum withdrawal: 100 Stars.",
-        wTitle: "💸 Request Withdrawal", lWAmt: "Amount (Stars)", pWAmt: "Min 100",
+        pubBtn: "⭐ Pay USDT & Post Bounty", pubBalBtn: (b) => `💰 Post with Balance (Avail ⭐ ${b})`,
+        balLabel: "Withdrawable Earnings (USDT)", feeNote: "20% platform escrow fee. Minimum withdrawal: 10 USDT.",
+        wTitle: "💸 Request Withdrawal", lWAmt: "Amount (USDT)", pWAmt: "Min 10",
         lWAddr: "TON Wallet Address (TON Network Only)", pWAddr: "Enter UQ / EQ TON wallet address", wBtn: "Submit Withdrawal",
         escrowTag: "🛡️ Escrowed", noDesc: "No description provided", employer: "Employer: ",
         refundBtn: "Cancel & Refund", claimBtn: (n) => `Claim Task (Earn ⭐ ${n})`,
@@ -161,9 +228,9 @@
         status: { OPEN: "🟢 Open", IN_PROGRESS: "🟡 In Progress", DELIVERED: "🟣 Delivered", COMPLETED: "✅ Completed", REFUNDED: "↩️ Refunded", DISPUTED: "⚖️ Disputed" },
         paidOk: "✅ Bounty is now live in escrow!", payCancel: "Payment cancelled",
         claimOk: "🤝 Claimed! Go to 'Orders' to submit delivery.", deliverPrompt: "Enter delivery link or notes:",
-        deliverOk: "📦 Delivery submitted, awaiting approval.", approveConfirm: "Approve delivery and release Stars?",
-        approveOk: (n) => `✅ Released ${n} Stars to worker!`, refundConfirm: "Cancel bounty and refund Stars?",
-        refundOk: "↩️ Stars refunded!", releaseConfirm: "Release this stalled (>48h) task back to the hall?",
+        deliverOk: "📦 Delivery submitted, awaiting approval.", approveConfirm: "Approve delivery and release USDT?",
+        approveOk: (n) => `✅ Released ${n} USDT to worker!`, refundConfirm: "Cancel bounty and refund USDT?",
+        refundOk: "↩️ USDT refunded!", releaseConfirm: "Release this stalled (>48h) task back to the hall?",
         releaseOk: "⏱ Task released back to hall", disputePrompt: "Enter dispute reason for platform admin:",
         disputeOk: "⚖️ Dispute submitted to admin", withdrawOk: "💸 Withdrawal submitted, awaiting payout."
       }
@@ -185,7 +252,8 @@
       tg?.openTelegramLink ? tg.openTelegramLink(url) : window.open(url, "_blank");
     }
 
-    function toggleLang() { LANG = LANG === "zh" ? "en" : "zh"; localStorage.setItem("gig_lang", LANG); applyStaticText(); renderAll(); }
+    function toggleLang() { LANG = LANG === "zh" ? "en" : "zh"; localStorage.setItem("gig_lang", LANG); applyStaticText();
+  syncWalletCards(); renderAll(); }
 
     function applyStaticText() {
       const L = t();
@@ -296,7 +364,7 @@
 
       document.getElementById("withdrawList").innerHTML = STATE.withdrawals.map(w => `
         <div class="card">
-          <div class="row"><b>⭐ ${w.amount_stars} Stars</b><span class="tag">${w.status}</span></div>
+          <div class="row"><b>⭐ ${w.amount_stars} USDT</b><span class="tag">${w.status}</span></div>
           <div class="sub" style="margin-top:6px;">${L.addrLabel}${w.payout_address}</div>
         </div>
       `).join("");
@@ -359,14 +427,200 @@
       const r = await apiFetch("/api/tasks/refund", { method: "POST", body: JSON.stringify({ task_id: id }) });
       toast(r.ok ? t().refundOk : "❌ " + r.error); loadData();
     }
-    async function applyWithdraw() {
-      const r = await apiFetch("/api/withdraw", {
-        method: "POST",
-        body: JSON.stringify({ amount_stars: Number(document.getElementById("wAmt").value), address: document.getElementById("wAddr").value })
-      });
-      toast(r.ok ? t().withdrawOk : "❌ " + r.error);
-      if (r.ok) { document.getElementById("wAmt").value = ""; loadData(); }
+    
+let DEP_NET = "TRC20";
+let DEP_TIMER = null;
+let CURRENT_DEP_ORDER = null;
+
+function fmtUsdt4(v) {
+  const n = Number(v || 0);
+  return (Number.isFinite(n) ? n : 0).toFixed(4) + " USDT";
+}
+
+function selectDepositNet(net) {
+  DEP_NET = net === "BEP20" ? "BEP20" : "TRC20";
+  const trcBtn = document.getElementById("netPillTRC20");
+  const bepBtn = document.getElementById("netPillBEP20");
+  if (trcBtn && bepBtn) {
+    if (DEP_NET === "TRC20") {
+      trcBtn.style.background = "#2563eb";
+      trcBtn.style.color = "#fff";
+      trcBtn.style.borderColor = "#2563eb";
+      bepBtn.style.background = "";
+      bepBtn.style.color = "";
+      bepBtn.style.borderColor = "";
+    } else {
+      bepBtn.style.background = "#2563eb";
+      bepBtn.style.color = "#fff";
+      bepBtn.style.borderColor = "#2563eb";
+      trcBtn.style.background = "";
+      trcBtn.style.color = "";
+      trcBtn.style.borderColor = "";
     }
+  }
+}
+
+function setDepositPreset(val) {
+  const el = document.getElementById("depAmtInput");
+  if (el) el.value = String(val);
+}
+
+function onWithdrawNetChange() {
+  const netEl = document.getElementById("wNet");
+  const addrEl = document.getElementById("wAddr");
+  if (!netEl || !addrEl) return;
+  if (netEl.value === "BEP20") {
+    addrEl.placeholder = "输入 0x 开头的 42 位 BEP20 地址";
+  } else {
+    addrEl.placeholder = "输入 T 开头的 34 位 TRC20 地址";
+  }
+}
+
+function validateWithdrawAddress(net, addr) {
+  const v = String(addr || "").trim();
+  if (net === "TRC20") return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(v);
+  if (net === "BEP20") return /^0x[a-fA-F0-9]{40}$/.test(v);
+  return false;
+}
+
+function startDepositCountdown(expiresAtSec) {
+  if (DEP_TIMER) clearInterval(DEP_TIMER);
+  const cdEl = document.getElementById("depCountdown");
+  const tick = () => {
+    const left = Math.max(0, Number(expiresAtSec || 0) - Math.floor(Date.now() / 1000));
+    const mm = String(Math.floor(left / 60)).padStart(2, "0");
+    const ss = String(left % 60).padStart(2, "0");
+    if (cdEl) cdEl.textContent = left > 0 ? (mm + ":" + ss) : "已过期";
+    if (left <= 0 && DEP_TIMER) clearInterval(DEP_TIMER);
+  };
+  tick();
+  DEP_TIMER = setInterval(tick, 1000);
+}
+
+async function createDepositOrder() {
+  const amtEl = document.getElementById("depAmtInput");
+  const amount = Number(amtEl ? amtEl.value : 0);
+  if (!Number.isFinite(amount) || amount < 1) {
+    return toast("请输入至少 1 USDT 的充值金额");
+  }
+  const tgId = (ME && ME.id) || (tgUser && tgUser.id) || "";
+  if (!tgId) return toast("未获取到 Telegram 用户信息");
+
+  const r = await apiFetch("/api/gig/deposit/create", {
+    method: "POST",
+    body: JSON.stringify({
+      tg_id: String(tgId),
+      username: (tgUser && tgUser.username) || "",
+      network: DEP_NET,
+      amount
+    })
+  });
+  if (!r || !r.ok || !r.order) {
+    return toast("❌ " + ((r && r.error) || "生成充值单失败"));
+  }
+  CURRENT_DEP_ORDER = r.order;
+  const panel = document.getElementById("depOrderPanel");
+  if (panel) panel.style.display = "block";
+  document.getElementById("depOrderNo").textContent = r.order.order_no;
+  document.getElementById("depExactAmt").textContent = (r.order.exact_amount_str || Number(r.order.exact_amount).toFixed(4)) + " USDT";
+  document.getElementById("depNetLabel").textContent = r.order.network;
+  document.getElementById("depAddrBox").value = r.order.deposit_address;
+  const qr = document.getElementById("depQrImg");
+  if (qr) {
+    qr.src = "https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=" + encodeURIComponent(r.order.deposit_address);
+  }
+  startDepositCountdown(r.order.expires_at);
+  toast("✅ 已生成充值订单，请按精确尾数转账");
+}
+
+function copyDepositAddr() {
+  const box = document.getElementById("depAddrBox");
+  if (!box || !box.value) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(box.value).then(() => toast("✅ 已复制收款地址")).catch(() => {});
+  } else {
+    box.select();
+    document.execCommand("copy");
+    toast("✅ 已复制收款地址");
+  }
+}
+
+async function confirmDepositOrder() {
+  if (!CURRENT_DEP_ORDER || !CURRENT_DEP_ORDER.order_no) {
+    return toast("请先生成充值订单");
+  }
+  const txHash = (document.getElementById("depTxInput") && document.getElementById("depTxInput").value.trim()) || "";
+  const r = await apiFetch("/api/gig/deposit/confirm", {
+    method: "POST",
+    body: JSON.stringify({
+      order_no: CURRENT_DEP_ORDER.order_no,
+      tx_hash: txHash
+    })
+  });
+  if (!r || !r.ok) {
+    return toast("❌ " + ((r && r.error) || "核销入账失败"));
+  }
+  toast("✅ 充值已入账至消费余额");
+  await refreshWalletBalance();
+}
+
+async function refreshWalletBalance() {
+  if (typeof loadData === "function") {
+    await loadData();
+  }
+  syncWalletCards();
+  toast("✅ 余额已刷新");
+}
+
+function syncWalletCards() {
+  const u = (STATE && STATE.user) || {};
+  const userLabel = document.getElementById("wUserLabel");
+  if (userLabel) {
+    const uname = (tgUser && tgUser.username) ? ("@" + tgUser.username) : ((ME && ME.name) || "用户");
+    userLabel.textContent = "账号：" + uname + ((ME && ME.id) ? (" (" + ME.id + ")") : "");
+  }
+  const depVal = u.deposit_balance !== undefined ? u.deposit_balance : (u.balance_usdt || 0);
+  const wdVal = u.withdrawable_balance !== undefined ? u.withdrawable_balance : (u.balance_usdt || 0);
+  const frVal = u.frozen_usdt || 0;
+
+  const depEl = document.getElementById("wDepositBal");
+  const wdEl = document.getElementById("wWithdrawableBal");
+  const frEl = document.getElementById("wFrozenNote");
+  if (depEl) depEl.textContent = fmtUsdt4(depVal);
+  if (wdEl) wdEl.textContent = fmtUsdt4(wdVal);
+  if (frEl) frEl.textContent = "托管/冻结中：" + fmtUsdt4(frVal);
+}
+
+async function applyWithdraw() {
+  const amt = Number(document.getElementById("wAmt").value || 0);
+  const net = (document.getElementById("wNet") && document.getElementById("wNet").value) || "TRC20";
+  const addr = (document.getElementById("wAddr").value || "").trim();
+  if (!Number.isFinite(amt) || amt < 10) {
+    return toast("❌ 最低提现金额为 10.0000 USDT");
+  }
+  if (!validateWithdrawAddress(net, addr)) {
+    return toast(net === "TRC20" ? "❌ 请输入有效的 TRC20 地址（T 开头 34 位）" : "❌ 请输入有效的 BEP20 地址（0x 开头 42 位）");
+  }
+  const tgId = (ME && ME.id) || (tgUser && tgUser.id) || "";
+  const r = await apiFetch("/api/gig/withdraw", {
+    method: "POST",
+    body: JSON.stringify({
+      tg_id: String(tgId),
+      username: (tgUser && tgUser.username) || "",
+      network: net,
+      wallet_address: addr,
+      ton_wallet: net === "TRC20" ? addr : "",
+      amount_usdt: amt
+    })
+  });
+  if (!r || !r.ok) {
+    return toast("❌ " + ((r && r.error) || "提现提交失败"));
+  }
+  toast("✅ " + (r.message || "提现申请已提交"));
+  document.getElementById("wAmt").value = "";
+  await refreshWalletBalance();
+}
+
 
     applyStaticText();
     loadData();
